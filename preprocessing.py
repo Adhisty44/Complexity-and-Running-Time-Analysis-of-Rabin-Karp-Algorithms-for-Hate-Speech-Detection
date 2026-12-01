@@ -1,49 +1,68 @@
-def clean_karakter(text):
-    text = text.lower()
-    karakter_yang_dihapus = ['.', ',', '!', '?', ';', ':', '"', "'", '(', ')', '[', ']', '{', '}', '-', '_', '/', '\\', '|', '@', '#', '$', '%', '^', '&', '*', '+', '=', '<', '>', '~']
-    hasil = ""
+import pandas as pd 
+from pathlib import Path
+import csv #mikel embotttt
 
-    for karakter in text:
-        if karakter not in karakter_yang_dihapus:
-            hasil += ""
-        else:
-            hasil += karakter
-
-        hasil = " ".join(hasil.split())
-
-    return hasil
-
-text = "AUNAL BAWOK , dengan beberapa karakter yang harus dihapus! Apakah Anda siap untuk membersihkannya?"
-hasil_bersih = clean_karakter(text)
-
-
-import csv
-
-def clean_karakter(text):
-    if text is None:
-        return ""
-
-    text = text.lower()
-
-    karakter_yang_dihapus = ['.', ',', '!', '?', ';', ':', '"', "'", '(', ')', '[', ']', '{', '}', '-', '_', '/', '\\', '|', '@', '#', '$', '%', '^', '&', '*', '+', '=', '<', '>', '~']
-    hasil = ""
-    for karakter in text:
-        if karakter not in karakter_yang_dihapus:
-            hasil += karakter
-        else:
-            hasil += " "
-
-    hasil = " ".join(hasil.split())
-    return hasil    
+PATH = Path("datasets")
+kamuslay = pd.read_csv(PATH / "new_kamusalay.csv", encoding="utf-8", header=None)
 
 
 
-def clean_dataset_tweet():
-    with open('data.csv', 'r', encoding='utf-8') as file:
-        reader = csv.reader(file)
-        next(reader)  # Skip header row
-        cleaned_data = []
-        for row in reader:
-            tweet = row[0]  # Assuming the tweet is in the first column
-            cleaned_tweet = clean_karakter(tweet)
-            cleaned_data.append([cleaned_tweet])
+class preprocessing:
+
+    def __init__(self):
+        self.slang_dict = {
+            "gk": "tidak",
+            "ga": "tidak",
+            "gak": "tidak",
+            "tdk": "tidak",
+            "td": "tidak",
+            "gpp": "tidak apa-apa",
+            "gpp deh": "tidak apa-apa deh",
+            "gpp aja": "tidak apa-apa saja",
+            "gpp kok": "tidak apa-apa kok",
+            "gpp sih": "tidak apa-apa sih",
+            "kyk": "kayak",
+            "ks": "kekerasan seksual",
+            "krn": "karena",
+            "skrg": "sekarang", }
+
+            
+        self.full_dictionary  = dict(zip(kamuslay[0].astype(str), kamuslay[1].astype(str)))
+        self.full_dictionary.update(self.slang_dict)  
+        self.full_dictionary
+
+    def clean_karakter(self, text):
+        if text is None:
+            return ""
+
+        text = str(text).lower()
+
+        karakter_yang_dihapus = ['.', ',', '!', '?', ';', ':', '"', "'",
+                                  '(', ')', '[', ']', '{', '}', '-', '_', '/', '\\', 
+                                  '|', '@', '#', '$', '%', '^', '&', '*', '+', '=', '<', '>', '~']
+        hasil = ""
+        for karakter in text:
+            if karakter not in karakter_yang_dihapus:
+                hasil += karakter
+            else:
+                hasil += " "
+
+        hasil_sk = " ".join(hasil.split()) 
+        return hasil_sk    
+
+
+    
+    def slang_cleaned(self, text):
+        words = str(text).split()
+
+        cleaned_words = []
+        for word in words:
+            if word in self.full_dictionary:
+                cleaned_words.append(self.full_dictionary[word])
+            else:
+                cleaned_words.append(word)
+
+        return " ".join(cleaned_words)
+
+    
+
