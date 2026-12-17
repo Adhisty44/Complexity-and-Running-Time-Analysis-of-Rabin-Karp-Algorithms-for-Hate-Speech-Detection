@@ -1,5 +1,7 @@
 from pathlib import Path
 import time
+import re
+import html
 import pandas as pd
 import streamlit as st
 
@@ -7,256 +9,868 @@ from engine import naive_string, rabin_karp
 from evaluasi import hitung_akurasi_naive, hitung_akurasi_rk
 from preprocessing import preprocessing
 
-# ==========================================================
-# KONFIGURASI EKSTERNAL, PEMUATAN DATA, & FUNGSI PEMANGGILAN
-# ==========================================================
+
+# KONFIGURASI
+st.set_page_config(
+    page_title="Hate Speech Detection",
+    page_icon="🛡️",
+    layout="wide"
+)
+
 PATH_DATASETS = Path("datasets")
 PATH_ABUSIVE = PATH_DATASETS / "abusive.csv"
 PATH_DATA = PATH_DATASETS / "data.csv"
 
-# 1. Muat & bersihkan kamus kata kasar
-raw_abusive = (pd.read_csv(PATH_ABUSIVE, encoding="utf-8", header=None)[0].dropna().astype(str).tolist())
+
+# STYLE
+st.markdown("""
+<style>
+:root {
+    --navy: #142b4a;
+    --blue: #2563eb;
+    --light: #f4f7fc;
+}
+
+.stApp {
+    background-color: var(--light);
+}
+
+.block-container {
+    max-width: 1400px;
+    padding-top: 2rem;
+    padding-bottom: 3rem;
+}
+
+[data-testid="stSidebar"] {
+    background: linear-gradient(180deg, #142b4a, #24518a);
+}
+
+[data-testid="stSidebar"] * {
+    color: white;
+}
+
+[data-testid="stMetric"] {
+    background: white;
+    padding: 16px;
+    border-radius: 12px;
+    border: 1px solid #e2e8f0;
+}
+
+.stButton > button,
+.stDownloadButton > button {
+    border-radius: 10px;
+    font-weight: 650;
+    padding: 10px 18px;
+}
+
+.stButton > button[kind="primary"] {
+    background: #2563eb;
+    color: white;
+    border: none;
+}
+
+.stTextArea textarea {
+    border-radius: 12px;
+}
+
+.header-box {
+    background: linear-gradient(115deg, #142b4a, #2563eb);
+    padding: 28px;
+    border-radius: 18px;
+    color: white;
+    margin-bottom: 20px;
+}
+
+.header-title {
+    font-size: 30px;
+    font-weight: 800;
+}
+
+.header-subtitle {
+    font-size: 14px;
+    opacity: 0.9;
+    margin-top: 8px;
+}
+
+h1, h2, h3 {
+    color: #142b4a;
+}
+
+div[data-testid="stExpander"] {
+    background: white;
+    border-radius: 12px;
+}
+
+.small-note {
+    color: #64748b;
+    font-size: 13px;
+}
+</style>
+""", unsafe_allow_html=True)
+
+
+# MEMUAT KAMUS
+if not PATH_ABUSIVE.exists():
+    st.error("File datasets/abusive.csv tidak ditemukan.")
+    st.stop()
+
+raw_abusive = (
+    pd.read_csv(PATH_ABUSIVE, encoding="utf-8", header=None)[0]
+    .dropna()
+    .astype(str)
+    .tolist()
+)
 
 if raw_abusive and raw_abusive[0].strip().lower() == "abusive":
     raw_abusive = raw_abusive[1:]
 
-CLEAN_ABUSIVE = list({p.strip().lower() for p in raw_abusive if p.strip()})
+CLEAN_ABUSIVE = list({
+    kata.strip().lower()
+    for kata in raw_abusive
+    if kata.strip()
+})
 
-# 2. Inisialisasi preprocessor & index Rabin-Karp
 PREP = preprocessing()
 RK_INDEX = rabin_karp.rabin_index(CLEAN_ABUSIVE)
 
 
-# 3. Fungsi pembantu pemanggilan modul eksternal (engine, preprocessing, evaluasi)
+# PREPROCESSING
 def bersihkan_teks(teks):
-    return PREP.slang_cleaned(PREP.clean_karakter(teks))
+    return PREP.slang_cleaned(
+        PREP.clean_karakter(str(teks))
+    )
 
 
+# MENDETEKSI KATA DARI KAMUS
+def cari_kata_terdeteksi(teks):
+    return [
+        kata for kata in CLEAN_ABUSIVE
+        if kata and kata in teks
+    ]
+
+
+# ALGORITMA NAIVE
 def jalankan_naive(daftar_teks):
     kata_terdeteksi = []
-    jumlah_tweet_kasar = 0
+    jumlah_tweet = 0
+    detail = []
+
     mulai = time.perf_counter()
 
-    for t in daftar_teks:
-        res = naive_string(pattern=CLEAN_ABUSIVE, text=t).search()
-        if res:
-            jumlah_tweet_kasar += 1
-            if isinstance(res, dict):
-                kata_terdeteksi.extend(res.keys())
-            elif isinstance(res, (list, tuple, set)):
-                for item in res:
-                    kata_terdeteksi.append(
-                        item[0] if isinstance(item, tuple) else item
-                    )
-            else:
-                kata_terdeteksi.append(res)
+    for teks in daftar_teks:
+        hasil = naive_string(
+            pattern=CLEAN_ABUSIVE,
+            text=teks
+        ).search()
+
+        if hasil:
+            kata = cari_kata_terdeteksi(teks)
+
+            if kata:
+                jumlah_tweet += 1
+                kata_terdeteksi.extend(kata)
+
+                detail.append({
+                    "Teks": teks,
+                    "Kata terdeteksi": ", ".join(kata)
+                })
 
     durasi = time.perf_counter() - mulai
-    return kata_terdeteksi, jumlah_tweet_kasar, durasi
+
+    return kata_terdeteksi, jumlah_tweet, durasi, detail
 
 
+# ALGORITMA RABIN-KARP
 def jalankan_rabin_karp(daftar_teks):
     kata_terdeteksi = []
-    jumlah_tweet_kasar = 0
+    jumlah_tweet = 0
+    detail = []
+
     mulai = time.perf_counter()
 
-    for t in daftar_teks:
-        res = rabin_karp.rabin_karp_multi(t, RK_INDEX)
-        if res:
-            jumlah_tweet_kasar += 1
-            if isinstance(res, dict):
-                kata_terdeteksi.extend(res.keys())
-            elif isinstance(res, (list, tuple, set)):
-                for item in res:
-                    kata_terdeteksi.append(
-                        item[0] if isinstance(item, tuple) else item
-                    )
-            else:
-                kata_terdeteksi.append(res)
+    for teks in daftar_teks:
+        hasil = rabin_karp.rabin_karp_multi(
+            teks,
+            RK_INDEX
+        )
+
+        if hasil:
+            kata = cari_kata_terdeteksi(teks)
+
+            if kata:
+                jumlah_tweet += 1
+                kata_terdeteksi.extend(kata)
+
+                detail.append({
+                    "Teks": teks,
+                    "Kata terdeteksi": ", ".join(kata)
+                })
 
     durasi = time.perf_counter() - mulai
-    return kata_terdeteksi, jumlah_tweet_kasar, durasi
+
+    return kata_terdeteksi, jumlah_tweet, durasi, detail
 
 
+# HIGHLIGHT KATA KASAR
+def tampilkan_teks_dengan_highlight(teks):
+    pola_kata = sorted(
+        CLEAN_ABUSIVE,
+        key=len,
+        reverse=True
+    )
+
+    pola_kata = [
+        re.escape(kata)
+        for kata in pola_kata if kata
+    ]
+
+    if not pola_kata:
+        st.write(teks)
+        return
+
+    pola = re.compile(
+        "|".join(pola_kata),
+        flags=re.IGNORECASE
+    )
+
+    bagian = []
+    posisi = 0
+
+    for cocok in pola.finditer(teks):
+        bagian.append(
+            html.escape(teks[posisi:cocok.start()])
+        )
+
+        bagian.append(
+            '<mark style="background:#ef4444;color:white;'
+            'padding:3px 6px;border-radius:5px;font-weight:bold;">'
+            + html.escape(cocok.group())
+            + '</mark>'
+        )
+
+        posisi = cocok.end()
+
+    bagian.append(html.escape(teks[posisi:]))
+
+    st.markdown(
+        '<div style="background:white;padding:14px;'
+        'border:1px solid #e2e8f0;border-radius:10px;'
+        'line-height:2;">'
+        + "".join(bagian)
+        + '</div>',
+        unsafe_allow_html=True
+    )
+
+
+# EVALUASI DATASET
 def jalankan_evaluasi_dataset():
-    dataset = pd.read_csv(PATH_DATA, encoding="utf-8")
-    data_clean = dataset[["Tweet", "HS"]].dropna().reset_index(drop=True).copy()
-    data_clean["Tweet"] = data_clean["Tweet"].apply(bersihkan_teks)
+    if not PATH_DATA.exists():
+        raise FileNotFoundError(
+            "File datasets/data.csv tidak ditemukan."
+        )
 
-    _, _, durasi_naive = jalankan_naive(data_clean["Tweet"])
-    _, _, durasi_rk = jalankan_rabin_karp(data_clean["Tweet"])
+    dataset = pd.read_csv(
+        PATH_DATA,
+        encoding="utf-8"
+    )
 
-    eval_naive = hitung_akurasi_naive(data_clean, "Tweet", "HS", CLEAN_ABUSIVE)
-    eval_rk = hitung_akurasi_rk(data_clean, "Tweet", "HS", RK_INDEX)
+    if not {"Tweet", "HS"}.issubset(dataset.columns):
+        raise ValueError(
+            "Dataset harus memiliki kolom Tweet dan HS."
+        )
+
+    data_clean = (
+        dataset[["Tweet", "HS"]]
+        .dropna()
+        .head(100)
+        .reset_index(drop=True)
+        .copy()
+    )
+
+    data_clean["Tweet"] = data_clean["Tweet"].apply(
+        bersihkan_teks
+    )
+
+    mulai = time.perf_counter()
+
+    eval_naive = hitung_akurasi_naive(
+        data_clean,
+        "Tweet",
+        "HS",
+        CLEAN_ABUSIVE
+    )
+
+    durasi_naive = time.perf_counter() - mulai
+
+    mulai = time.perf_counter()
+
+    eval_rk = hitung_akurasi_rk(
+        data_clean,
+        "Tweet",
+        "HS",
+        CLEAN_ABUSIVE
+    )
+
+    durasi_rk = time.perf_counter() - mulai
 
     return {
         "durasi_naive": durasi_naive,
         "durasi_rk": durasi_rk,
         "eval_naive": eval_naive,
         "eval_rk": eval_rk,
+        "jumlah_data": len(data_clean)
     }
 
 
-# ==============================
-# KONFIGURASI HALAMAN STREAMLIT
-# ==============================
-st.set_page_config(page_title="Deteksi Hate Speech", page_icon="🔍", layout="wide")
+# SIDEBAR
+st.sidebar.markdown("# 🛡️ HATE SPEECH")
+st.sidebar.caption("TEXT ANALYSIS SYSTEM")
+st.sidebar.divider()
 
-st.title("🔍 DETEKSI HATE SPEECH")
-st.caption("Perbandingan Algoritma Naive / Linear dan Rabin-Karp")
-st.divider()
+st.sidebar.markdown("### ⚙️ Pengaturan Deteksi")
 
-# ==============================
-# INPUT DATA
-# ==============================
-st.subheader("📝 Input Data")
-
-uploaded_file = st.file_uploader("Upload file TXT atau CSV", type=["txt", "csv"])
-
-input_text = ""
-df_csv = None
-
-if uploaded_file is not None:
-    if uploaded_file.name.endswith(".txt"):
-        input_text = uploaded_file.read().decode("utf-8", errors="replace")
-
-    elif uploaded_file.name.endswith(".csv"):
-        try:
-            df_csv = pd.read_csv(uploaded_file)
-            st.success("File CSV berhasil dibaca!")
-            st.write("Jumlah baris:", len(df_csv))
-            st.write("Kolom:", list(df_csv.columns))
-            st.dataframe(df_csv, use_container_width=True)
-        except Exception as e:
-            st.error(f"Gagal membaca CSV: {e}")
-
-input_text = st.text_area(
-    "Masukkan komentar yang ingin diperiksa:",
-    value=input_text,
-    height=150,
-    placeholder="Ketik komentar di sini...",
-)
-
-# ==============================
-# PILIH ALGORITMA
-# ==============================
-st.subheader("⚙️ Metode Deteksi")
-
-method = st.selectbox(
-    "Pilih algoritma:", ["Naive / Linear", "Rabin-Karp", "Kedua Algoritma"]
-)
-
-# ==============================
-# TOMBOL DETEKSI
-# ==============================
-naive_result = []
-rk_result = []
-naive_count = 0
-rk_count = 0
-time_naive = None
-time_rk = None
-status_teks = ""
-
-if st.button("🔍 MULAI DETEKSI", use_container_width=True):
-    if df_csv is not None and "Tweet" in df_csv.columns:
-        daftar_teks = (
-            df_csv["Tweet"].dropna().astype(str).apply(bersihkan_teks).tolist()
-        )
-        status_teks = f"Batch CSV ({len(daftar_teks)} baris)"
-    elif input_text.strip():
-        teks_bersih = bersihkan_teks(input_text)
-        daftar_teks = [teks_bersih]
-        status_teks = f"Teks bersih: `{teks_bersih}`"
-    else:
-        daftar_teks = []
-        st.warning("Masukkan komentar terlebih dahulu!")
-
-    if daftar_teks:
-        if method in ["Naive / Linear", "Kedua Algoritma"]:
-            naive_result, naive_count, time_naive = jalankan_naive(daftar_teks)
-
-        if method in ["Rabin-Karp", "Kedua Algoritma"]:
-            rk_result, rk_count, time_rk = jalankan_rabin_karp(daftar_teks)
-
-# ==============================
-# HASIL DETEKSI
-# ==============================
-st.divider()
-st.subheader("📋 Hasil Deteksi")
-
-if time_naive is not None or time_rk is not None:
-    st.write(status_teks)
-
-    if time_naive is not None:
-        if naive_count > 0:
-            st.error(
-                f"🚨 **[Naive / Linear]** Terdeteksi hate speech pada **{naive_count}** dari {len(daftar_teks)} teks (total kecocokan pola: {len(naive_result)})."
-            )
-        else:
-            st.success("✅ **[Naive / Linear]** Tidak ditemukan hate speech.")
-
-    if time_rk is not None:
-        if rk_count > 0:
-            st.error(
-                f"🚨 **[Rabin-Karp]** Terdeteksi hate speech pada **{rk_count}** dari {len(daftar_teks)} teks."
-            )
-        else:
-            st.success("✅ **[Rabin-Karp]** Tidak ditemukan hate speech.")
-else:
-    st.info("Hasil deteksi akan ditampilkan setelah menekan tombol MULAI DETEKSI.")
-
-# ==============================
-# RUNNING TIME & PERBANDINGAN
-# ==============================
-st.subheader("⏱️ Running Time")
-col1, col2 = st.columns(2)
-
-with col1:
-    st.metric(
+method = st.sidebar.radio(
+    "Pilih Algoritma",
+    [
         "Naive / Linear",
-        f"{time_naive:.6f} detik" if time_naive is not None else "Belum dijalankan",
-    )
-
-with col2:
-    st.metric(
         "Rabin-Karp",
-        f"{time_rk:.6f} detik" if time_rk is not None else "Belum dijalankan",
+        "Kedua Algoritma"
+    ]
+)
+
+st.sidebar.divider()
+st.sidebar.markdown("### 📚 Informasi Sistem")
+st.sidebar.write("🔹 Naive String Matching")
+st.sidebar.write("🔹 Rabin-Karp Algorithm")
+st.sidebar.write("🔹 Text Preprocessing")
+st.sidebar.write("🔹 Abusive Word Dictionary")
+
+st.sidebar.divider()
+st.sidebar.caption("Proyek UAS Desain dan Analisis Algoritma")
+st.sidebar.caption("S1 Kecerdasan Artifisial | UNESA")
+
+
+# HEADER
+st.markdown("""
+<div class="header-box">
+    <div style="font-size:13px;letter-spacing:2px;font-weight:700;">
+        TEXT ANALYSIS • STRING MATCHING
+    </div>
+    <div class="header-title">
+        🛡️ Hate Speech Detection
+    </div>
+    <div class="header-subtitle">
+        Sistem deteksi kata kasar menggunakan perbandingan
+        algoritma Naive String Matching dan Rabin-Karp.
+    </div>
+</div>
+""", unsafe_allow_html=True)
+
+st.caption(
+    "Sistem mendeteksi kata berdasarkan kamus abusive. "
+    "Hasil merupakan penyaringan awal dan belum memahami konteks kalimat."
+)
+
+
+# TAB MENU
+tab_cek, tab_perbandingan, tab_evaluasi, tab_info = st.tabs([
+    "🔍 Deteksi Teks",
+    "📊 Perbandingan",
+    "📈 Evaluasi",
+    "📚 Informasi Sistem"
+])
+
+
+# TAB 1: DETEKSI TEKS
+with tab_cek:
+    st.subheader("📝 Input Data")
+
+    uploaded_file = st.file_uploader(
+        "Upload file TXT atau CSV",
+        type=["txt", "csv"]
     )
 
-st.subheader("📊 Perbandingan Algoritma")
+    input_text = ""
+    df_csv = None
 
-comparison = pd.DataFrame({
-    "Algoritma": ["Naive / Linear", "Rabin-Karp"],
-    "Running Time": [
-        f"{time_naive:.6f} detik" if time_naive is not None else "-",
-        f"{time_rk:.6f} detik" if time_rk is not None else "-",
-    ],
-    "Jumlah Tweet Terdeteksi": [
-        naive_count if time_naive is not None else "-",
-        rk_count if time_rk is not None else "-",
-    ],
-})
+    if uploaded_file is not None:
+        if uploaded_file.name.lower().endswith(".txt"):
+            input_text = uploaded_file.read().decode(
+                "utf-8",
+                errors="replace"
+            )
 
-st.dataframe(comparison, use_container_width=True, hide_index=True)
+        elif uploaded_file.name.lower().endswith(".csv"):
+            try:
+                df_csv = pd.read_csv(uploaded_file)
+                st.success("File CSV berhasil dibaca.")
 
-# ==============================
-# EVALUASI
-# ==============================
+                c1, c2 = st.columns(2)
+                c1.metric("Jumlah Baris", len(df_csv))
+                c2.metric("Jumlah Kolom", len(df_csv.columns))
+
+                st.dataframe(
+                    df_csv.head(10),
+                    width="stretch"
+                )
+
+                if "Tweet" not in df_csv.columns:
+                    st.warning(
+                        "CSV tidak memiliki kolom Tweet. "
+                        "Silakan masukkan teks secara manual."
+                    )
+                    df_csv = None
+
+            except Exception as e:
+                st.error(f"Gagal membaca CSV: {e}")
+                df_csv = None
+
+    input_text = st.text_area(
+        "Masukkan komentar yang ingin diperiksa:",
+        value=input_text,
+        height=150,
+        placeholder="Contoh: Kamu anjing banget, jangan begitu!"
+    )
+
+    st.info(f"Algoritma aktif: **{method}**")
+
+    if st.button(
+        "🔍 MULAI DETEKSI",
+        type="primary",
+        use_container_width=True
+    ):
+        if df_csv is not None:
+            daftar_teks = (
+                df_csv["Tweet"]
+                .dropna()
+                .astype(str)
+                .apply(bersihkan_teks)
+                .tolist()
+            )
+            status_teks = f"Batch CSV ({len(daftar_teks)} baris)"
+
+        elif input_text.strip():
+            daftar_teks = [bersihkan_teks(input_text)]
+            status_teks = daftar_teks[0]
+
+        else:
+            daftar_teks = []
+            status_teks = ""
+            st.warning(
+                "Masukkan komentar atau upload file terlebih dahulu."
+            )
+
+        if daftar_teks:
+            hasil = {
+                "naive_result": [],
+                "rk_result": [],
+                "naive_detail": [],
+                "rk_detail": [],
+                "naive_count": 0,
+                "rk_count": 0,
+                "time_naive": None,
+                "time_rk": None,
+                "jumlah_data": len(daftar_teks),
+                "status_teks": status_teks
+            }
+
+            if method in [
+                "Naive / Linear",
+                "Kedua Algoritma"
+            ]:
+                (
+                    hasil["naive_result"],
+                    hasil["naive_count"],
+                    hasil["time_naive"],
+                    hasil["naive_detail"]
+                ) = jalankan_naive(daftar_teks)
+
+            if method in [
+                "Rabin-Karp",
+                "Kedua Algoritma"
+            ]:
+                (
+                    hasil["rk_result"],
+                    hasil["rk_count"],
+                    hasil["time_rk"],
+                    hasil["rk_detail"]
+                ) = jalankan_rabin_karp(daftar_teks)
+
+            st.session_state["hasil_deteksi"] = hasil
+
+    # HASIL DETEKSI
+    if "hasil_deteksi" in st.session_state:
+        hasil = st.session_state["hasil_deteksi"]
+
+        st.divider()
+        st.subheader("📋 Hasil Deteksi")
+
+        st.caption(
+            f"Data yang diperiksa: {hasil['jumlah_data']} teks"
+        )
+
+        col1, col2, col3 = st.columns(3)
+
+        if hasil["time_naive"] is not None:
+            col1.metric(
+                "Naive Terdeteksi",
+                hasil["naive_count"]
+            )
+
+        if hasil["time_rk"] is not None:
+            col2.metric(
+                "Rabin-Karp Terdeteksi",
+                hasil["rk_count"]
+            )
+
+        semua_kata = (
+            hasil["naive_result"] + hasil["rk_result"]
+        )
+
+        col3.metric(
+            "Kata Berbeda Ditemukan",
+            len(set(semua_kata))
+        )
+
+        if hasil["time_naive"] is not None:
+            if hasil["naive_count"] > 0:
+                st.error(
+                    f"Naive / Linear mendeteksi "
+                    f"{hasil['naive_count']} teks yang mengandung kata abusive."
+                )
+                st.write(
+                    "**Kata ditemukan:** "
+                    + ", ".join(sorted(set(hasil["naive_result"])))
+                )
+            else:
+                st.success(
+                    "Naive / Linear tidak menemukan kata abusive."
+                )
+
+        if hasil["time_rk"] is not None:
+            if hasil["rk_count"] > 0:
+                st.error(
+                    f"Rabin-Karp mendeteksi "
+                    f"{hasil['rk_count']} teks yang mengandung kata abusive."
+                )
+                st.write(
+                    "**Kata ditemukan:** "
+                    + ", ".join(sorted(set(hasil["rk_result"])))
+                )
+            else:
+                st.success(
+                    "Rabin-Karp tidak menemukan kata abusive."
+                )
+
+        st.divider()
+        st.subheader("🔎 Detail Kata yang Terdeteksi")
+
+        def tampilkan_detail(judul, detail):
+            with st.expander(judul, expanded=True):
+                if not detail:
+                    st.success(
+                        "Tidak ditemukan kata dari kamus abusive."
+                    )
+                    return
+
+                for nomor, item in enumerate(detail, start=1):
+                    st.markdown(f"**Teks ke-{nomor}**")
+                    st.write(
+                        "**Kata terdeteksi:** "
+                        + item["Kata terdeteksi"]
+                    )
+                    tampilkan_teks_dengan_highlight(
+                        item["Teks"]
+                    )
+
+        if hasil["time_naive"] is not None:
+            tampilkan_detail(
+                "📌 Detail hasil Naive / Linear",
+                hasil["naive_detail"]
+            )
+
+        if hasil["time_rk"] is not None:
+            tampilkan_detail(
+                "📌 Detail hasil Rabin-Karp",
+                hasil["rk_detail"]
+            )
+
+
+# TAB 2: PERBANDINGAN
+with tab_perbandingan:
+    st.subheader("⏱️ Running Time")
+
+    if "hasil_deteksi" not in st.session_state:
+        st.info(
+            "Jalankan deteksi terlebih dahulu untuk melihat perbandingan."
+        )
+
+    else:
+        hasil = st.session_state["hasil_deteksi"]
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            st.metric(
+                "Naive / Linear",
+                (
+                    f"{hasil['time_naive']:.8f} detik"
+                    if hasil["time_naive"] is not None
+                    else "Tidak dijalankan"
+                )
+            )
+
+        with col2:
+            st.metric(
+                "Rabin-Karp",
+                (
+                    f"{hasil['time_rk']:.8f} detik"
+                    if hasil["time_rk"] is not None
+                    else "Tidak dijalankan"
+                )
+            )
+
+        st.divider()
+        st.subheader("📊 Kompleksitas Algoritma")
+
+        kompleksitas = pd.DataFrame({
+            "Algoritma": [
+                "Naive String Matching",
+                "Rabin-Karp"
+            ],
+            "Kompleksitas Waktu": [
+                "O(n × Σm)",
+                "O(n × L) rata-rata"
+            ],
+            "Kompleksitas Ruang": [
+                "O(1)*",
+                "O(D + L)"
+            ]
+        })
+
+        st.dataframe(
+            kompleksitas,
+            width="stretch",
+            hide_index=True
+        )
+
+        st.markdown("""
+        **Keterangan:**
+
+        - `n` = panjang teks.
+        - `Σm` = total panjang seluruh pola abusive.
+        - `L` = jumlah panjang pola yang berbeda.
+        - `D` = ukuran penyimpanan kamus dan indeks hash.
+        - `*` = ruang tambahan pencarian Naive, tidak termasuk hasil pencarian.
+        """)
+
+        st.info(
+            "Kompleksitas merupakan analisis teoritis berdasarkan "
+            "implementasi multi-pattern. Rabin-Karp dapat memiliki "
+            "biaya tambahan akibat verifikasi hash dan tabrakan hash."
+        )
+
+        st.divider()
+        st.subheader("📋 Hasil Pengujian")
+
+        perbandingan = pd.DataFrame({
+            "Algoritma": [
+                "Naive / Linear",
+                "Rabin-Karp"
+            ],
+            "Running Time": [
+                (
+                    f"{hasil['time_naive']:.8f} detik"
+                    if hasil["time_naive"] is not None else "-"
+                ),
+                (
+                    f"{hasil['time_rk']:.8f} detik"
+                    if hasil["time_rk"] is not None else "-"
+                )
+            ],
+            "Tweet Terdeteksi": [
+                (
+                    hasil["naive_count"]
+                    if hasil["time_naive"] is not None else "-"
+                ),
+                (
+                    hasil["rk_count"]
+                    if hasil["time_rk"] is not None else "-"
+                )
+            ]
+        })
+
+        st.dataframe(
+            perbandingan,
+            width="stretch",
+            hide_index=True
+        )
+
+        if (
+            hasil["time_naive"] is not None
+            and hasil["time_rk"] is not None
+        ):
+            st.subheader("💡 Kesimpulan")
+
+            if hasil["time_naive"] < hasil["time_rk"]:
+                st.success(
+                    "Naive / Linear lebih cepat pada pengujian ini."
+                )
+            elif hasil["time_rk"] < hasil["time_naive"]:
+                st.success(
+                    "Rabin-Karp lebih cepat pada pengujian ini."
+                )
+            else:
+                st.info(
+                    "Kedua algoritma memiliki waktu eksekusi yang sama."
+                )
+
+        st.caption(
+            "Running time adalah hasil pengukuran aktual, "
+            "sedangkan kompleksitas merupakan analisis teoritis."
+        )
+
+
+# TAB 3: EVALUASI
+with tab_evaluasi:
+    st.subheader("📈 Evaluasi Algoritma")
+
+    st.write(
+        "Evaluasi menggunakan data.csv untuk mengukur "
+        "kesesuaian hasil deteksi dengan label dataset."
+    )
+
+    st.info(
+        "Pastikan datasets/data.csv memiliki kolom Tweet dan HS."
+    )
+
+    if st.button(
+        "📊 MULAI EVALUASI",
+        type="primary",
+        use_container_width=True
+    ):
+        try:
+            with st.spinner("Sedang menghitung evaluasi..."):
+                hasil_eval = jalankan_evaluasi_dataset()
+
+            st.success("Evaluasi berhasil diselesaikan!")
+
+            st.metric(
+                "Total Data Evaluasi",
+                hasil_eval["jumlah_data"]
+            )
+
+            col1, col2 = st.columns(2)
+
+            with col1:
+                st.markdown("### 🔵 Naive / Linear")
+
+                st.metric(
+                    "Running Time",
+                    f"{hasil_eval['durasi_naive']:.6f} detik"
+                )
+
+                for nama, nilai in hasil_eval["eval_naive"].items():
+                    st.metric(nama, nilai)
+
+            with col2:
+                st.markdown("### 🟢 Rabin-Karp")
+
+                st.metric(
+                    "Running Time",
+                    f"{hasil_eval['durasi_rk']:.6f} detik"
+                )
+
+                for nama, nilai in hasil_eval["eval_rk"].items():
+                    st.metric(nama, nilai)
+
+            st.divider()
+            st.subheader("📊 Perbandingan Metrik")
+
+            tabel_eval = pd.DataFrame([
+                {
+                    "Metrik": nama,
+                    "Naive": nilai,
+                    "Rabin-Karp": hasil_eval["eval_rk"][nama]
+                }
+                for nama, nilai in hasil_eval["eval_naive"].items()
+            ])
+
+            st.dataframe(
+                tabel_eval,
+                width="stretch",
+                hide_index=True
+            )
+
+            st.caption(
+                "TP = HS terdeteksi, TN = bukan HS terdeteksi, "
+                "FP = salah deteksi HS, FN = HS tidak terdeteksi."
+            )
+
+        except Exception as e:
+            st.error(f"Terjadi kesalahan saat evaluasi: {e}")
+
+
+# TAB 4: INFORMASI SISTEM
+with tab_info:
+    st.subheader("📚 Informasi Sistem")
+
+    st.markdown("""
+    ### 🛡️ Hate Speech Detection
+
+    Aplikasi ini merupakan sistem pendeteksi kata kasar
+    menggunakan pendekatan String Matching.
+
+    ### 1. Naive String Matching
+
+    Algoritma Naive melakukan pencocokan pola dengan
+    memeriksa setiap kemungkinan posisi karakter pada teks.
+
+    ### 2. Rabin-Karp
+
+    Algoritma Rabin-Karp menggunakan nilai hash untuk
+    membantu proses pencocokan pola. Algoritma ini
+    memanfaatkan teknik rolling hash.
+
+    ### 3. Text Preprocessing
+
+    Preprocessing digunakan untuk membersihkan teks,
+    seperti mengubah huruf menjadi lowercase dan
+    melakukan normalisasi kata tidak baku.
+
+    ### 4. Abusive Dictionary
+
+    Sistem menggunakan abusive.csv sebagai kamus
+    kata yang menjadi acuan proses deteksi.
+
+    ### 5. Keterbatasan
+
+    Sistem mendeteksi kata berdasarkan pencocokan kamus.
+    Sistem belum memahami konteks atau maksud kalimat.
+    Oleh karena itu, hasil deteksi masih membutuhkan
+    pemeriksaan manusia.
+    """)
+
+    col1, col2 = st.columns(2)
+
+    col1.metric(
+        "Jumlah Kata dalam Kamus",
+        len(CLEAN_ABUSIVE)
+    )
+
+    col2.metric(
+        "Jumlah Algoritma",
+        2
+    )
+
+
+# FOOTER
 st.divider()
-st.subheader("📈 Evaluasi Algoritma")
 
-if st.button("EVALUASI ALGORITMA", use_container_width=True):
-    with st.spinner("Membaca data.csv dan menghitung evaluasi..."):
-        hasil_eval = jalankan_evaluasi_dataset()
-
-        c1, c2 = st.columns(2)
-        with c1:
-            st.markdown("#### Naive / Linear")
-            st.write(f"Waktu Benchmark: `{hasil_eval['durasi_naive']:.4f} detik`")
-            st.write(hasil_eval["eval_naive"])
-        with c2:
-            st.markdown("#### Rabin-Karp")
-            st.write(f"Waktu Benchmark: `{hasil_eval['durasi_rk']:.10f} detik`")
-            st.write(hasil_eval["eval_rk"])
-
-st.caption("Proyek Deteksi Hate Speech | Naive / Linear vs Rabin-Karp")
+st.markdown("""
+<div style="text-align:center;padding:15px;color:#64748b;">
+    <b>Hate Speech Detection System</b><br>
+    Naive String Matching vs Rabin-Karp<br>
+    S1 Kecerdasan Artifisial | UNESA
+</div>
+""", unsafe_allow_html=True)
