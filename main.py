@@ -4,7 +4,7 @@ import time
 
 from engine import naive_string, rabin_karp
 from preprocessing import preprocessing
-from evaluasi import hitung_akurasi_naive, hitung_akurasi_rk
+from evaluasi import evaluasi
 
 PATH = Path("datasets")
 ABUSIVE = pd.read_csv(PATH / "abusive.csv", encoding="utf-8", header=None)[0].dropna().astype(str).tolist()
@@ -71,13 +71,14 @@ naive_clean = len(naive_results) - naive_detected
 rk_detected = sum(1 for res in rk_results if res)
 rk_clean = len(rk_results) - rk_detected
 
-print("\n--- Ringkasan Hasil Deteksi ---")
+print("\n Ringkasan Hasil Deteksi ")
 print(f"Naive      -> Terdeteksi Kasar: {naive_detected} | Bersih: {naive_clean}")
 print(f"Rabin-Karp -> Terdeteksi Kasar: {rk_detected} | Bersih: {rk_clean}")
 
-# Evaluasi akurasi (menggunakan data_clean yang masih punya kolom 'Tweet' dan 'HS')
-hasil_naive = hitung_akurasi_naive(data_clean, "Tweet", "HS", clean_abusive)
-hasil_rk = hitung_akurasi_rk(data_clean, "Tweet", "HS", rk_index)
+# Evaluasi akurasi (menggunakan data_clean yg sdh dibersihkan)
+hasil_naive = evaluasi(data_clean, "Tweet", "HS", clean_abusive, metode = "naive")
+hasil_rk = evaluasi(data_clean, "Tweet", "HS", clean_abusive, metode = "rk")
 
-print("Naive String Matching:", hasil_naive) 
-print("Rabin-Karp:", hasil_rk)
+print("\n Hasil Evaluasi Akurasi ")
+print("Naive String Matching :", hasil_naive)
+print("Rabin-Karp :", hasil_rk)

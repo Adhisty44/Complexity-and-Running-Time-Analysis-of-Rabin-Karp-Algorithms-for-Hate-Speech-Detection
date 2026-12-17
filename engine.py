@@ -26,7 +26,6 @@ class naive_string:
                     if cocok_semua:
                         hasil_indeks.append(i)
 
-
         return hasil_indeks
 
 #AUNAL GG
