@@ -6,7 +6,6 @@ PATH = Path("datasets")
 kamuslay = pd.read_csv(PATH / "new_kamusalay.csv", encoding="utf-8", header=None)
 
 
-
 class preprocessing:
 
     def __init__(self):
@@ -47,11 +46,9 @@ class preprocessing:
             else:
                 hasil += " "
 
-        hasil_sk = " ".join(hasil.split()) 
+        hasil_sk = " ".join(hasil.split())
         return hasil_sk    
 
-
-    
     def slang_cleaned(self, text):
         words = str(text).split()
 
@@ -63,6 +60,4 @@ class preprocessing:
                 cleaned_words.append(word)
 
         return " ".join(cleaned_words)
-
     
-

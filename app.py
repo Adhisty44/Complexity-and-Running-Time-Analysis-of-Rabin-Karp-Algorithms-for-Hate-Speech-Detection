@@ -6,7 +6,6 @@ import pandas as pd
 import streamlit as st
 
 from engine import naive_string, rabin_karp
-from evaluasi import hitung_akurasi_naive, hitung_akurasi_rk
 from preprocessing import preprocessing
 
 
@@ -262,6 +261,83 @@ def tampilkan_teks_dengan_highlight(teks):
     )
 
 
+# FUNGSI EVALUASI (DIPINDAHKAN LANGSUNG KE APP.PY)
+def evaluasi(df, kolom_teks, kolom_label, daftar_abusive, metode="rk"):
+    pola_bersih = [
+        str(kata).strip().lower()
+        for kata in daftar_abusive
+        if not pd.isna(kata) and str(kata).strip()
+    ]
+
+    rk_index = (
+        rabin_karp.rabin_index(pola_bersih)
+        if metode == "rk"
+        else None
+    )
+
+    total_data = len(df)
+    jumlah_benar = 0
+    total_terdeteksi = 0
+    terdeteksi_benar = 0
+
+    for _, row in df.iterrows():
+        teks = (
+            ""
+            if pd.isna(row[kolom_teks])
+            else str(row[kolom_teks]).lower()
+        )
+
+        label_asli = 1 if row[kolom_label] == 1 else 0
+
+        if metode == "naive":
+            hasil = naive_string(pola_bersih, teks).search()
+            prediksi = 1 if hasil else 0
+        else:
+            prediksi = rabin_karp.rabin_karp_multi(teks, rk_index)
+
+        if prediksi == label_asli:
+            jumlah_benar += 1
+
+        if prediksi == 1:
+            total_terdeteksi += 1
+            if label_asli == 1:
+                terdeteksi_benar += 1
+
+    akurasi = (
+        jumlah_benar / total_data * 100
+        if total_data > 0 else 0
+    )
+    precision = (
+        terdeteksi_benar / total_terdeteksi * 100
+        if total_terdeteksi > 0 else 0
+    )
+
+    return {
+        "Metode": metode.upper(),
+        "Total Data": total_data,
+        "Cocok": jumlah_benar,
+        "Akurasi keseluruhan (%)": round(akurasi, 2),
+        "Total terdeteksi (prediksi = 1 / hatespeech)": total_terdeteksi,
+        "Terdeteksi dan aslinya memang 1 / hatespeech": terdeteksi_benar,
+        "Ketepatan deteksi / precision (%)": round(precision, 2)
+    }
+
+    return kata_terdeteksi, jumlah_tweet, durasi, detail
+
+
+# HIGHLIGHT KATA KASAR
+def tampilkan_teks_dengan_highlight(teks):
+    pola_kata = sorted(
+        CLEAN_ABUSIVE,
+        key=len,
+        reverse=True
+    )
+
+    pola_kata = [
+        re.escape(kata)
+        for kata in pola_kata if kata
+    ]
+
 # EVALUASI DATASET
 def jalankan_evaluasi_dataset():
     if not PATH_DATA.exists():
@@ -279,10 +355,10 @@ def jalankan_evaluasi_dataset():
             "Dataset harus memiliki kolom Tweet dan HS."
         )
 
+    # Mengikuti main.py: gunakan seluruh baris yang memiliki Tweet dan HS.
     data_clean = (
         dataset[["Tweet", "HS"]]
         .dropna()
-        .head(100)
         .reset_index(drop=True)
         .copy()
     )
@@ -292,25 +368,15 @@ def jalankan_evaluasi_dataset():
     )
 
     mulai = time.perf_counter()
-
-    eval_naive = hitung_akurasi_naive(
-        data_clean,
-        "Tweet",
-        "HS",
-        CLEAN_ABUSIVE
+    eval_naive = evaluasi(
+        data_clean, "Tweet", "HS", CLEAN_ABUSIVE, metode="naive"
     )
-
     durasi_naive = time.perf_counter() - mulai
 
     mulai = time.perf_counter()
-
-    eval_rk = hitung_akurasi_rk(
-        data_clean,
-        "Tweet",
-        "HS",
-        CLEAN_ABUSIVE
+    eval_rk = evaluasi(
+        data_clean, "Tweet", "HS", CLEAN_ABUSIVE, metode="rk"
     )
-
     durasi_rk = time.perf_counter() - mulai
 
     return {
@@ -631,43 +697,51 @@ with tab_perbandingan:
             )
 
         st.divider()
-        st.subheader("📊 Kompleksitas Algoritma")
+        st.subheader("📊 Analisis Kompleksitas")
+
+        st.markdown(
+            "Misalkan **n** adalah panjang teks, **m** panjang pola, "
+            "**k** jumlah pola pada kamus, dan **L** jumlah panjang pola "
+            "yang berbeda pada kamus."
+        )
 
         kompleksitas = pd.DataFrame({
-            "Algoritma": [
-                "Naive String Matching",
-                "Rabin-Karp"
+            "Analisis": [
+                "Waktu, kasus rata-rata",
+                "Waktu, kasus terburuk",
+                "Ruang tambahan"
             ],
-            "Kompleksitas Waktu": [
-                "O(n × Σm)",
-                "O(n × L) rata-rata"
+            "Naive": [
+                "O(n · k) pada praktiknya "
+                "(perbandingan biasanya berhenti di karakter pertama)",
+                "O(n · m · k)",
+                "O(1) di luar daftar hasil"
             ],
-            "Kompleksitas Ruang": [
-                "O(1)*",
-                "O(D + L)"
+            "Rabin-Karp (implementasi ini)": [
+                "O(n · L + total panjang kamus)",
+                "O(n · m · L) bila banyak hash collision",
+                "O(k + n), untuk himpunan hash, "
+                "himpunan kata, dan array kode karakter"
             ]
         })
 
         st.dataframe(
             kompleksitas,
             width="stretch",
-            hide_index=True
+            hide_index=True,
+            column_config={
+                "Analisis": st.column_config.TextColumn(width="medium"),
+                "Naive": st.column_config.TextColumn(width="large"),
+                "Rabin-Karp (implementasi ini)": st.column_config.TextColumn(width="large")
+            }
         )
 
-        st.markdown("""
-        **Keterangan:**
-
-        - `n` = panjang teks.
-        - `Σm` = total panjang seluruh pola abusive.
-        - `L` = jumlah panjang pola yang berbeda.
-        - `D` = ukuran penyimpanan kamus dan indeks hash.
-        - `*` = ruang tambahan pencarian Naive, tidak termasuk hasil pencarian.
-        """)
-
         st.info(
-            "Kompleksitas merupakan analisis teoritis berdasarkan "
-            "implementasi multi-pattern. Rabin-Karp dapat memiliki "
-            "biaya tambahan akibat verifikasi hash dan tabrakan hash."
+            "Karena pola dikelompokkan berdasarkan panjangnya, Rabin-Karp "
+            "melakukan satu kali pemindaian teks untuk setiap panjang pola "
+            "yang berbeda. Pada setiap posisi, hash digunakan untuk menyaring "
+            "kandidat, lalu kata diverifikasi agar hasilnya tepat. Jika terjadi "
+            "banyak hash collision, proses verifikasi dapat menambah waktu."
         )
 
         st.divider()
@@ -736,12 +810,13 @@ with tab_evaluasi:
     st.subheader("📈 Evaluasi Algoritma")
 
     st.write(
-        "Evaluasi menggunakan data.csv untuk mengukur "
-        "kesesuaian hasil deteksi dengan label dataset."
+        "Evaluasi menggunakan datasets/data.csv untuk membandingkan "
+        "hasil deteksi dengan label asli pada kolom HS."
     )
 
     st.info(
-        "Pastikan datasets/data.csv memiliki kolom Tweet dan HS."
+        "Pastikan data.csv memiliki kolom Tweet dan HS. "
+        "Label HS menggunakan angka 1 untuk hate speech dan 0 untuk bukan hate speech."
     )
 
     if st.button(
@@ -750,7 +825,7 @@ with tab_evaluasi:
         use_container_width=True
     ):
         try:
-            with st.spinner("Sedang menghitung evaluasi..."):
+            with st.spinner("Sedang membaca dataset dan menghitung evaluasi..."):
                 hasil_eval = jalankan_evaluasi_dataset()
 
             st.success("Evaluasi berhasil diselesaikan!")
@@ -762,27 +837,33 @@ with tab_evaluasi:
 
             col1, col2 = st.columns(2)
 
+            metrik_tampil = [
+                "Cocok",
+                "Akurasi keseluruhan (%)",
+                "Total terdeteksi (prediksi = 1 / hatespeech)",
+                "Terdeteksi dan aslinya memang 1 / hatespeech",
+                "Ketepatan deteksi / precision (%)"
+            ]
+
             with col1:
                 st.markdown("### 🔵 Naive / Linear")
-
                 st.metric(
                     "Running Time",
                     f"{hasil_eval['durasi_naive']:.6f} detik"
                 )
 
-                for nama, nilai in hasil_eval["eval_naive"].items():
-                    st.metric(nama, nilai)
+                for nama in metrik_tampil:
+                    st.metric(nama, hasil_eval["eval_naive"][nama])
 
             with col2:
                 st.markdown("### 🟢 Rabin-Karp")
-
                 st.metric(
                     "Running Time",
                     f"{hasil_eval['durasi_rk']:.6f} detik"
                 )
 
-                for nama, nilai in hasil_eval["eval_rk"].items():
-                    st.metric(nama, nilai)
+                for nama in metrik_tampil:
+                    st.metric(nama, hasil_eval["eval_rk"][nama])
 
             st.divider()
             st.subheader("📊 Perbandingan Metrik")
@@ -790,10 +871,10 @@ with tab_evaluasi:
             tabel_eval = pd.DataFrame([
                 {
                     "Metrik": nama,
-                    "Naive": nilai,
+                    "Naive": hasil_eval["eval_naive"][nama],
                     "Rabin-Karp": hasil_eval["eval_rk"][nama]
                 }
-                for nama, nilai in hasil_eval["eval_naive"].items()
+                for nama in metrik_tampil
             ])
 
             st.dataframe(
@@ -803,8 +884,9 @@ with tab_evaluasi:
             )
 
             st.caption(
-                "TP = HS terdeteksi, TN = bukan HS terdeteksi, "
-                "FP = salah deteksi HS, FN = HS tidak terdeteksi."
+                "Akurasi keseluruhan = jumlah prediksi yang cocok dengan label asli "
+                "dibagi total data. Precision = jumlah prediksi hate speech yang benar "
+                "dibagi seluruh data yang diprediksi hate speech."
             )
 
         except Exception as e:
