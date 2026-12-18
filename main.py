@@ -79,6 +79,32 @@ print(f"Rabin-Karp -> Terdeteksi Kasar: {rk_detected} | Bersih: {rk_clean}")
 hasil_naive = evaluasi(data_clean, "Tweet", "HS", clean_abusive, metode = "naive")
 hasil_rk = evaluasi(data_clean, "Tweet", "HS", clean_abusive, metode = "rk")
 
-print("\n Hasil Evaluasi Akurasi ")
-print("Naive String Matching :", hasil_naive)
-print("Rabin-Karp :", hasil_rk)
+print("\n" + "-" * 80)
+print("                 TABEL HASIL EVALUASI ALGORITMA")
+print("-" * 80)
+
+tabel_evaluasi = pd.DataFrame([
+    {
+        "Algoritma": "Naive",
+        "Data": hasil_naive["Total Data"],
+        "Cocok": hasil_naive["Cocok"],
+        "Akurasi (%)": hasil_naive["Akurasi keseluruhan (%)"],
+        "Terdeteksi": hasil_naive["Total terdeteksi (prediksi = 1 / hatespeech)"],
+        "Benar": hasil_naive["Terdeteksi dan aslinya memang 1 / hatespeech"],
+        "Precision (%)": hasil_naive["Ketepatan deteksi / precision (%)"],
+        "Waktu (s)": round(time_naive, 4)
+    },
+    {
+        "Algoritma": "Rabin-Karp",
+        "Data": hasil_rk["Total Data"],
+        "Cocok": hasil_rk["Cocok"],
+        "Akurasi (%)": hasil_rk["Akurasi keseluruhan (%)"],
+        "Terdeteksi": hasil_rk["Total terdeteksi (prediksi = 1 / hatespeech)"],
+        "Benar": hasil_rk["Terdeteksi dan aslinya memang 1 / hatespeech"],
+        "Precision (%)": hasil_rk["Ketepatan deteksi / precision (%)"],
+        "Waktu (s)": round(time_rk, 4)
+    }
+])
+
+print(tabel_evaluasi.to_string(index=False))
+print("-" * 80)
