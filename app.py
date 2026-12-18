@@ -7,6 +7,7 @@ import streamlit as st
 
 from engine import naive_string, rabin_karp
 from preprocessing import preprocessing
+from evaluasi import evaluasi
 
 
 # KONFIGURASI
@@ -261,66 +262,6 @@ def tampilkan_teks_dengan_highlight(teks):
     )
 
 
-# FUNGSI EVALUASI (DIPINDAHKAN LANGSUNG KE APP.PY)
-def evaluasi(df, kolom_teks, kolom_label, daftar_abusive, metode="rk"):
-    pola_bersih = [
-        str(kata).strip().lower()
-        for kata in daftar_abusive
-        if not pd.isna(kata) and str(kata).strip()
-    ]
-
-    rk_index = (
-        rabin_karp.rabin_index(pola_bersih)
-        if metode == "rk"
-        else None
-    )
-
-    total_data = len(df)
-    jumlah_benar = 0
-    total_terdeteksi = 0
-    terdeteksi_benar = 0
-
-    for _, row in df.iterrows():
-        teks = (
-            ""
-            if pd.isna(row[kolom_teks])
-            else str(row[kolom_teks]).lower()
-        )
-
-        label_asli = 1 if row[kolom_label] == 1 else 0
-
-        if metode == "naive":
-            hasil = naive_string(pola_bersih, teks).search()
-            prediksi = 1 if hasil else 0
-        else:
-            prediksi = rabin_karp.rabin_karp_multi(teks, rk_index)
-
-        if prediksi == label_asli:
-            jumlah_benar += 1
-
-        if prediksi == 1:
-            total_terdeteksi += 1
-            if label_asli == 1:
-                terdeteksi_benar += 1
-
-    akurasi = (
-        jumlah_benar / total_data * 100
-        if total_data > 0 else 0
-    )
-    precision = (
-        terdeteksi_benar / total_terdeteksi * 100
-        if total_terdeteksi > 0 else 0
-    )
-
-    return {
-        "Metode": metode.upper(),
-        "Total Data": total_data,
-        "Cocok": jumlah_benar,
-        "Akurasi keseluruhan (%)": round(akurasi, 2),
-        "Total terdeteksi (prediksi = 1 / hatespeech)": total_terdeteksi,
-        "Terdeteksi dan aslinya memang 1 / hatespeech": terdeteksi_benar,
-        "Ketepatan deteksi / precision (%)": round(precision, 2)
-    }
 
     return kata_terdeteksi, jumlah_tweet, durasi, detail
 

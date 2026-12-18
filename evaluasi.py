@@ -1,5 +1,6 @@
 import pandas as pd
 from engine import naive_string, rabin_karp
+
     ### evaluasi punya habib
 
 def evaluasi(df, kolom_teks, kolom_label, daftar_abusive, metode = "rk") :
