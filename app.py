@@ -263,6 +263,21 @@ def tampilkan_teks_dengan_highlight(teks):
 
 
 
+    return kata_terdeteksi, jumlah_tweet, durasi, detail
+
+
+# HIGHLIGHT KATA KASAR
+def tampilkan_teks_dengan_highlight(teks):
+    pola_kata = sorted(
+        CLEAN_ABUSIVE,
+        key=len,
+        reverse=True
+    )
+
+    pola_kata = [
+        re.escape(kata)
+        for kata in pola_kata if kata
+    ]
 
 # EVALUASI DATASET
 def jalankan_evaluasi_dataset():
