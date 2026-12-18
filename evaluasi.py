@@ -1,7 +1,7 @@
 import pandas as pd
 from engine import naive_string, rabin_karp
 
-    ### evaluasi punya habib
+    ### evaluasi punya habib WOI WOI WOI WOI WOI INI PUNYA GUEEEEE
 
 def evaluasi(df, kolom_teks, kolom_label, daftar_abusive, metode = "rk") :
     pola_bersih = [
